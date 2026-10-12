@@ -68,9 +68,11 @@ namespace IOTOOLS
     {
         std::filesystem::path path( pathString );
 
-        if ( !path.is_absolute() ) {
-            if ( !directoryToPrependString.empty() )
-                pathString = directoryToPrependString + "/" + pathString;
+        if ( !path.is_absolute() && !directoryToPrependString.empty() ) {
+            std::filesystem::path full = std::filesystem::path( directoryToPrependString ) / path;
+            std::error_code ec;
+            std::filesystem::path canon = std::filesystem::weakly_canonical( full, ec );
+            pathString = ( ec ? std::filesystem::absolute( full ) : canon ).string();
         }
     }
 
