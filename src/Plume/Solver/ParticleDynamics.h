@@ -72,44 +72,42 @@ inline fVector3 GetParticleStep( const fVector3 &velocity,
 }
 
 
-
-fVector3 RecursiveReflection( const Tree &tree,
-                              const fVector3 oldPosition,
-                              const fVector3 newPosition )
+// Checks if a point is inside domain boundaries
+bool PointOutOfBounds( const fVector3 &point, 
+                       const Mesh &mesh )
 {
-    const fVector3 currentDelta = newPosition - oldPosition;
-    const auto intersectionData = SegmentIntersectionAndNormal( tree, oldPosition, currentDelta );
-    const fVector3 intersectionPoint = intersectionData.point;
-    const fVector3 normalVector = intersectionData.normal; 
 
-    fVector3 reflectedPosition = newPosition - 2.0f * ( normalVector.dot( newPosition - intersectionPoint )  ) * normalVector;
+    for ( intType a = 0; a != Axis::count; a++ ) {
 
-    // Shift the intersection point along delta to prevent an unintended intersection from initial intersection point
-    const floatType shiftScale = 1e-8;
-    const fVector3 shiftedIntersectionPoint = intersectionPoint + shiftScale * (reflectedPosition - intersectionPoint);
+        const floatType hiBounds = mesh.cellFaces[a]( mesh.nFacesNormal[a][a]-1 ),
+                        loBounds = mesh.cellFaces[a]( 0 );
 
-    if ( SegmentIntersects( tree, shiftedIntersectionPoint, reflectedPosition ) ) {
-        reflectedPosition = RecursiveReflection( tree, shiftedIntersectionPoint, reflectedPosition );
+        if ( point(a) >= hiBounds ) 
+            return true;
+
+        if ( point(a) <= loBounds )
+            return true;
+
+
     }
+    return false;
 
-    return reflectedPosition;
 }
 
 
 
-void StepParticle( Particles &particles,
-                   const intType idx,
-                   const fVector3 &delta,
-                   const Mesh &mesh, 
-                   const Tree &tree,
-                   const EnumVector<BoundaryPatches, InputData::BoundaryConditionInputData> &boundaryConditions )
+// Sets new position or particle active status based on particle step if it crosses a domain boundary. 
+// In the case that a reflection occured, the oldPosition becomes the intersection point of the particle with the domain
+// boundary. This makes handling multiple reflections easier
+void HandleDomainBoundaryIntersection( fVector3 &newPosition, 
+                                       fVector3 &oldPosition,
+                                       Particles &particles,
+                                       const intType idx, 
+                                       const fVector3 &delta, 
+                                       const Mesh &mesh, 
+                                       const EnumVector<BoundaryPatches, InputData::BoundaryConditionInputData> &boundaryConditions )
 {
-    using enum Axis::ENUMDATA;
 
-    const fVector3 oldPosition = { particles.x[idx], particles.y[idx], particles.z[idx] };
-    fVector3 newPosition = oldPosition + delta;
-
-    // Domain boundary intersection
     EnumFor<Axis>( [&] (Axis::ENUMDATA axis) {
 
         floatType hiBounds = mesh.cellFaces[axis]( mesh.nFacesNormal[axis][axis]-1 ),
@@ -137,9 +135,12 @@ void StepParticle( Particles &particles,
 
                 case BoundaryConditions::reflection:    
                 {
-                    const floatType wallPosition = ( newPosition(axis) >= hiBounds ) ? hiBounds 
-                                                                                     : loBounds;
-                    newPosition(axis) = 2.0f * wallPosition - newPosition(axis);
+                    // oldPosition will become the reflection point
+                    const floatType bound = ( newPosition(axis) >= hiBounds ) ? hiBounds : loBounds;
+                    const floatType t     = ( bound - oldPosition(axis) ) / ( newPosition(axis) - oldPosition(axis) );
+                    
+                    newPosition(axis) = 2.0f * oldPosition(axis) - newPosition(axis);
+                    oldPosition       = oldPosition + t * ( newPosition - oldPosition );
                     break;
                 }
 
@@ -152,14 +153,87 @@ void StepParticle( Particles &particles,
 
     } );
 
+}
 
-    // Solid geometry intersection and reflection 
-    if ( !tree.empty() ) {
-        if ( SegmentIntersects( tree, oldPosition, newPosition ) ) {
-            newPosition = RecursiveReflection( tree, oldPosition, newPosition );
-        }
+
+
+// Recusrively reflects particle position based on intersection with solid geometry. Will also check for domain boundary intersections
+// The old position is updated to be the position of the reflection point. This makes dealing with multiple reflections easier.  
+void RecursiveReflection( fVector3 &newPosition, 
+                          fVector3 &oldPosition,
+                          Particles &particles,
+                          const intType idx, 
+                          const fVector3 &delta, 
+                          const Mesh &mesh, 
+                          const EnumVector<BoundaryPatches, InputData::BoundaryConditionInputData> &boundaryConditions,
+                          const Tree &tree )
+{
+    const fVector3 currentDelta = newPosition - oldPosition;
+    const auto intersectionData = SegmentIntersectionAndNormal( tree, oldPosition, currentDelta );
+    const fVector3 intersectionPoint = intersectionData.point;
+
+    // If the intersection point is out of bounds, this means the particle has crossed a solid boundary first. 
+    // Dont reflect. 
+    if ( !PointOutOfBounds( intersectionPoint, mesh ) ) {
+
+        const fVector3 normalVector = intersectionData.normal; 
+
+        // Reflect
+        newPosition = newPosition - 2.0f * ( normalVector.dot( newPosition - intersectionPoint )  ) * normalVector;
+
+        // Shift the intersection point along delta to prevent an unintended intersection from initial intersection point
+        const floatType shiftScale = 1e-8;
+        const fVector3 shiftedIntersectionPoint = intersectionPoint + shiftScale * (newPosition - intersectionPoint);
+
+        // Make the oldPosition the reflected point
+        oldPosition = shiftedIntersectionPoint; 
+
     }
-    
+
+
+    // Domain boundary intersection
+    HandleDomainBoundaryIntersection(newPosition, oldPosition, particles, idx, delta, mesh, boundaryConditions);
+
+    if ( !particles.active[idx] )   
+        return;
+
+    if ( SegmentIntersects( tree, oldPosition, newPosition ) ) {
+        RecursiveReflection( newPosition, oldPosition, particles, idx, delta, mesh, boundaryConditions, tree );
+    }
+
+}
+
+
+
+void StepParticle( Particles &particles,
+                   const intType idx,
+                   const fVector3 &delta,
+                   const Mesh &mesh, 
+                   const Tree &tree,
+                   const EnumVector<BoundaryPatches, InputData::BoundaryConditionInputData> &boundaryConditions )
+{
+    using enum Axis::ENUMDATA;
+
+    fVector3 oldPosition = { particles.x[idx], particles.y[idx], particles.z[idx] };
+    fVector3 newPosition = oldPosition + delta;
+
+    if ( tree.empty() ) {
+
+        HandleDomainBoundaryIntersection( newPosition, oldPosition, particles, idx, delta, mesh, boundaryConditions );
+
+    } else {
+
+        if ( SegmentIntersects( tree, oldPosition, newPosition ) ) {
+            RecursiveReflection( newPosition, oldPosition, particles, idx, delta, mesh, boundaryConditions, tree );
+        } else {
+            HandleDomainBoundaryIntersection( newPosition, oldPosition, particles, idx, delta, mesh, boundaryConditions );
+
+            if ( particles.active[idx] && SegmentIntersects( tree, oldPosition, newPosition ) ) 
+                RecursiveReflection( newPosition, oldPosition, particles, idx, delta, mesh, boundaryConditions, tree );
+        }
+
+    } 
+
     particles.x[idx] = newPosition(0);
     particles.y[idx] = newPosition(1);
     particles.z[idx] = newPosition(2);

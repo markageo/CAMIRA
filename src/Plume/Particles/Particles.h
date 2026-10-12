@@ -126,20 +126,10 @@ namespace
 
 void UpdateCoordinateIndexLinearSearch( intType &index, 
                                         const floatType x,
-                                        const Tensor1D &coords )
+                                        const Tensor1D &coords)
 {
 
     while ( true ) {
-
-        bool outOfBounds = index > coords.size()-1
-                        || index < 0;
-
-        if ( outOfBounds ) {
-            std::cout << "x: " << x
-                    << ", index: " << index
-                    << ", coords.size(): " << coords.size()
-                    << std::endl;
-        }
 
         bool found = ( x >= coords( index )     )
                   && ( x <= coords( index + 1 ) );
@@ -168,7 +158,7 @@ void UpdateCoordinateIndexBinarySearch( intType &index,
 
     while ( hiBound - loBound > 1 ) {
 
-        index = loBound + ( hiBound - loBound ) / 2.0f ;
+        index = loBound + ( hiBound - loBound ) / 2;    // integer division truncates
 
         if ( coords(index) <= x ) {
             loBound = index;
@@ -189,9 +179,9 @@ inline void UpdateParticlePositionIndexLinearSearch( Particles &particles,
                                                      const intType idx,
                                                      const Mesh &mesh )
 {
-    UpdateCoordinateIndexLinearSearch( particles.i[idx], particles.x[idx], mesh.cellFaces[0] );
-    UpdateCoordinateIndexLinearSearch( particles.j[idx], particles.y[idx], mesh.cellFaces[1] );
-    UpdateCoordinateIndexLinearSearch( particles.k[idx], particles.z[idx], mesh.cellFaces[2] );    
+    UpdateCoordinateIndexLinearSearch( particles.i[idx], particles.x[idx], mesh.cellFaces[0]);
+    UpdateCoordinateIndexLinearSearch( particles.j[idx], particles.y[idx], mesh.cellFaces[1]);
+    UpdateCoordinateIndexLinearSearch( particles.k[idx], particles.z[idx], mesh.cellFaces[2]);    
 }
 
 
