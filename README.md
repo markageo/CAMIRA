@@ -10,6 +10,12 @@ CAMIRA contains two applications:
 
 CAMIRA can run in parallel on shared memory CPUs using OpenMP.
 
+<p align="center">
+<img src="camira.png" alt="Flow over a Holde Camira" width="700"><br>
+</p>
+
+ <p align="center"><em>Flow over a <a href="https://en.wikipedia.org/wiki/Holden_Camira">Holden Camira</a>, using the CAMIRA code.</em></p>
+
 
 ## Getting Started
 
